@@ -80,6 +80,8 @@ namespace ExplorerBookmarkBar.Services
         }
 
         private readonly ConcurrentDictionary<IntPtr, ChildBarEntry> _activeBars = new ConcurrentDictionary<IntPtr, ChildBarEntry>();
+        private readonly ConcurrentDictionary<IntPtr, string> _checkedClassicCpTitles = new ConcurrentDictionary<IntPtr, string>();
+        private readonly ConcurrentDictionary<IntPtr, bool> _checkedClassicCpFlags = new ConcurrentDictionary<IntPtr, bool>();
         private readonly object _pinBurstLock = new object();
         private readonly Dictionary<IntPtr, long> _pinBurstDeadlines = new Dictionary<IntPtr, long>();
         private readonly HashSet<IntPtr> _activePinBurstThreads = new HashSet<IntPtr>();
@@ -587,12 +589,83 @@ namespace ExplorerBookmarkBar.Services
                     DisposeBarEntry(_activeBars[c]);
                     ChildBarEntry removed;
                     _activeBars.TryRemove(c, out removed);
+                    string removedTitle;
+                    bool removedFlag;
+                    _checkedClassicCpTitles.TryRemove(c, out removedTitle);
+                    _checkedClassicCpFlags.TryRemove(c, out removedFlag);
                 }
             }
             catch (Exception ex)
             {
                 App.Log("SyncExplorerChildBars error: " + ex.Message);
             }
+        }
+
+        private static bool TryGetFullWidthHeaderBottom(
+            IntPtr childHwnd,
+            IntPtr requiredParent,
+            Win32Helper.POINT origin,
+            int clientWidth,
+            int minRelTop,
+            int maxRelTop,
+            int minRelBottom,
+            int maxRelBottom,
+            int maxWidthDiff,
+            out int relBottom)
+        {
+            relBottom = -1;
+            if (requiredParent != IntPtr.Zero && Win32Helper.GetParent(childHwnd) != requiredParent)
+                return false;
+            if (!Win32Helper.IsWindowVisible(childHwnd))
+                return false;
+
+            Win32Helper.RECT r;
+            if (!Win32Helper.GetWindowRect(childHwnd, out r))
+                return false;
+
+            int relTop = r.Top - origin.Y;
+            int bottom = r.Bottom - origin.Y;
+            int width = r.Right - r.Left;
+            if (relTop >= minRelTop && relTop <= maxRelTop
+                && bottom >= minRelBottom && bottom <= maxRelBottom
+                && Math.Abs(width - clientWidth) <= maxWidthDiff)
+            {
+                relBottom = bottom;
+                return true;
+            }
+            return false;
+        }
+
+        private bool IsControlPanelClassicWindow(IntPtr expHwnd)
+        {
+            string title = Win32Helper.GetWindowText(expHwnd) ?? string.Empty;
+            if (title.IndexOf("Control Panel", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+
+            string prevTitle;
+            bool cachedFlag;
+            if (_checkedClassicCpTitles.TryGetValue(expHwnd, out prevTitle)
+                && string.Equals(prevTitle, title, StringComparison.Ordinal)
+                && _checkedClassicCpFlags.TryGetValue(expHwnd, out cachedFlag))
+            {
+                return cachedFlag;
+            }
+
+            bool isCp = false;
+            try
+            {
+                var snap = ExplorerComHelper.TryGetExplorerWindowSnapshot(expHwnd);
+                if (snap != null && !string.IsNullOrEmpty(snap.Path))
+                {
+                    isCp = snap.Path.IndexOf("26EE0668", StringComparison.OrdinalIgnoreCase) >= 0
+                        || snap.Path.IndexOf("5399E694", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch { }
+
+            _checkedClassicCpTitles[expHwnd] = title;
+            _checkedClassicCpFlags[expHwnd] = isCp;
+            return isCp;
         }
 
         private void UpdateOrAttachChildBar(IntPtr expHwnd)
@@ -615,38 +688,75 @@ namespace ExplorerBookmarkBar.Services
 
                 if (!isFileDialog)
                 {
-                    // The header (title/tabs + address bar + command bar) is a XAML island hosted in a
-                    // DesktopChildSiteBridge that is a direct child of the Explorer window and starts at
-                    // the top of the client area. Use its BOTTOM edge in client coordinates (not its height,
-                    // and not just any bridge) so the bar lines up in maximized, restored and any DPI.
+                    // Detect Explorer header bottom across both Windows 11 (WinUI DesktopChildSiteBridge /
+                    // XAML DesktopWindowContentBridge) and Windows 10 (UIRibbonCommandBarDock + WorkerW/ReBarWindow32)
+                    // while still excluding Control Panel (which has WorkerW/ReBarWindow32 but no ribbon, no WinUI bridge,
+                    // and no active SHELLDLL_DefView folder view).
                     Win32Helper.POINT origin = new Win32Helper.POINT { X = 0, Y = 0 };
                     Win32Helper.ClientToScreen(expHwnd, ref origin);
-                    int minHeader = (int)Math.Round(96 * dpiScale);
-                    int maxHeader = (int)Math.Round(165 * dpiScale);
+                    int minWinUiHeader = (int)Math.Round(96 * dpiScale);
+                    int maxWinUiHeader = (int)Math.Round(165 * dpiScale);
+                    int minClassicHeader = (int)Math.Round(45 * dpiScale);
+                    int maxClassicHeader = (int)Math.Round(235 * dpiScale);
                     int maxHeaderTop = (int)Math.Round(24 * dpiScale);
                     int maxWidthDiff = (int)Math.Round(16 * dpiScale);
-                    int headerBottom = -1;
+
+                    int winUiHeaderBottom = -1;
+                    int xamlBridgeBottom = -1;
+                    int ribbonBottom = -1;
+                    int workerWBottom = -1;
+                    bool hasVisibleShellDefView = false;
 
                     Win32Helper.EnumChildWindows(expHwnd, (ch, lParam) =>
                     {
                         string cls = Win32Helper.GetWindowClassName(ch);
+                        int candidateBottom;
                         if (cls == "Microsoft.UI.Content.DesktopChildSiteBridge")
                         {
-                            Win32Helper.RECT r;
-                            if (Win32Helper.GetParent(ch) == expHwnd
-                                && Win32Helper.IsWindowVisible(ch)
-                                && Win32Helper.GetWindowRect(ch, out r))
+                            if (TryGetFullWidthHeaderBottom(ch, expHwnd, origin, clientRect.Width,
+                                    -maxHeaderTop, maxHeaderTop, minWinUiHeader, maxWinUiHeader, maxWidthDiff, out candidateBottom)
+                                && candidateBottom > winUiHeaderBottom)
                             {
-                                int relTop = r.Top - origin.Y;
-                                int relBottom = r.Bottom - origin.Y;
-                                int w = r.Right - r.Left;
-                                if (relTop >= -maxHeaderTop && relTop <= maxHeaderTop
-                                    && relBottom >= minHeader && relBottom <= maxHeader
-                                    && Math.Abs(w - clientRect.Width) <= maxWidthDiff
-                                    && relBottom > headerBottom)
-                                {
-                                    headerBottom = relBottom;
-                                }
+                                winUiHeaderBottom = candidateBottom;
+                            }
+                        }
+                        else if (cls == "Windows.UI.Composition.DesktopWindowContentBridge")
+                        {
+                            if (TryGetFullWidthHeaderBottom(ch, expHwnd, origin, clientRect.Width,
+                                    -maxHeaderTop, maxHeaderTop, (int)Math.Round(30 * dpiScale), maxWinUiHeader, maxWidthDiff, out candidateBottom)
+                                && candidateBottom > xamlBridgeBottom)
+                            {
+                                xamlBridgeBottom = candidateBottom;
+                            }
+                        }
+                        else if (cls == "UIRibbonCommandBarDock")
+                        {
+                            if (TryGetFullWidthHeaderBottom(ch, IntPtr.Zero, origin, clientRect.Width,
+                                    -maxHeaderTop, maxHeaderTop, (int)Math.Round(24 * dpiScale), maxClassicHeader, maxWidthDiff, out candidateBottom)
+                                && candidateBottom > ribbonBottom)
+                            {
+                                ribbonBottom = candidateBottom;
+                            }
+                        }
+                        else if (cls == "WorkerW")
+                        {
+                            if (Win32Helper.FindWindowEx(ch, IntPtr.Zero, "ReBarWindow32", null) != IntPtr.Zero
+                                && TryGetFullWidthHeaderBottom(ch, expHwnd, origin, clientRect.Width,
+                                    -maxHeaderTop, maxClassicHeader, minClassicHeader, maxClassicHeader, maxWidthDiff, out candidateBottom)
+                                && candidateBottom > workerWBottom)
+                            {
+                                workerWBottom = candidateBottom;
+                            }
+                        }
+                        else if (cls == "SHELLDLL_DefView")
+                        {
+                            Win32Helper.RECT r;
+                            if (Win32Helper.IsWindowVisible(ch)
+                                && Win32Helper.GetWindowRect(ch, out r)
+                                && (r.Right - r.Left) > 20
+                                && (r.Bottom - r.Top) > 20)
+                            {
+                                hasVisibleShellDefView = true;
                             }
                         }
                         else if (cls == "ShellTabWindowClass" || cls == "TabWindowClass")
@@ -655,6 +765,28 @@ namespace ExplorerBookmarkBar.Services
                         }
                         return true;
                     }, IntPtr.Zero);
+
+                    int headerBottom = -1;
+                    bool isClassicHeader = false;
+                    if (winUiHeaderBottom > 0)
+                    {
+                        headerBottom = winUiHeaderBottom;
+                    }
+                    else if (xamlBridgeBottom > 0)
+                    {
+                        headerBottom = Math.Max(xamlBridgeBottom, workerWBottom);
+                        isClassicHeader = true;
+                    }
+                    else if (ribbonBottom > 0)
+                    {
+                        headerBottom = (workerWBottom > 0) ? Math.Max(ribbonBottom, workerWBottom) : ribbonBottom;
+                        isClassicHeader = true;
+                    }
+                    else if (workerWBottom > 0 && hasVisibleShellDefView && !IsControlPanelClassicWindow(expHwnd))
+                    {
+                        headerBottom = workerWBottom;
+                        isClassicHeader = true;
+                    }
 
                     // Moved to a monitor with a different DPI (e.g. 100% <-> 125%):
                     // .NET 4.8 WS_CHILD HwndSource retains its creation-time WPF DPI transform, so recreate
@@ -672,14 +804,14 @@ namespace ExplorerBookmarkBar.Services
                         }
                     }
 
-                    // Do not attach to windows without a WinUI DesktopChildSiteBridge header (e.g. Control Panel),
+                    // Do not attach to windows without an Explorer header (e.g. Control Panel),
                     // or before Explorer finishes creating its header.
                     if (existing == null && headerBottom <= 0)
                     {
                         return;
                     }
 
-                    double logicalTop = (existing != null && existing.LastLogicalTop >= 96 && existing.LastLogicalTop <= 165)
+                    double logicalTop = (existing != null && existing.LastLogicalTop >= 45 && existing.LastLogicalTop <= 235)
                         ? existing.LastLogicalTop
                         : 136.0;
                     int expectedTopFromLogical = (int)Math.Round(logicalTop * dpiScale);
@@ -706,7 +838,9 @@ namespace ExplorerBookmarkBar.Services
                     }
 
                     // Never cover the caption buttons (minimize / maximize / close)
-                    int minSafeTop = (int)Math.Round(80 * dpiScale);
+                    int minSafeTop = isClassicHeader
+                        ? (int)Math.Round(40 * dpiScale)
+                        : (int)Math.Round(80 * dpiScale);
                     if (topBarHeight < minSafeTop)
                     {
                         if (existing != null && existing.LastTop >= minSafeTop) topBarHeight = existing.LastTop;
@@ -981,7 +1115,7 @@ namespace ExplorerBookmarkBar.Services
                     double curDpi = Win32Helper.GetWindowDpiScale(entry.ExplorerHwnd);
                     if (curDpi > 0 && Math.Abs(curDpi - entry.LastDpi) > 0.001)
                     {
-                        double logicalTop = (entry.LastLogicalTop >= 96 && entry.LastLogicalTop <= 165)
+                        double logicalTop = (entry.LastLogicalTop >= 45 && entry.LastLogicalTop <= 235)
                             ? entry.LastLogicalTop
                             : 136.0;
                         entry.LastTop = (int)Math.Round(logicalTop * curDpi);
@@ -1100,7 +1234,7 @@ namespace ExplorerBookmarkBar.Services
                         Win32Helper.RECT clientRect;
                         if (Win32Helper.GetClientRect(entry.ExplorerHwnd, out clientRect))
                         {
-                            int topBarHeight = 134;
+                            int topBarHeight = entry.LastTop > 0 ? entry.LastTop : 134;
                             Win32Helper.SetWindowPos(
                                 entry.ShellTabHwnd,
                                 IntPtr.Zero,

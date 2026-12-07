@@ -5,7 +5,7 @@
 **The fastest way to access your favourite folders in Windows 11 & 10 File Explorer.**  
 Pin folders to a Chrome-style bookmark bar, open them in new tabs with middle-click, and never dig through the sidebar again.
 
-[![Download](https://img.shields.io/badge/⬇️%20Free%20Download-NavShelf%20v1.3.2-0066ff?style=for-the-badge)](https://navshelf.nexonic.dev/)
+[![Download](https://img.shields.io/badge/⬇️%20Free%20Download-NavShelf%20v1.3.3-0066ff?style=for-the-badge)](https://navshelf.nexonic.dev/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](https://navshelf.nexonic.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
 [![.NET Framework](https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge&logo=dotnet)](https://dotnet.microsoft.com/)
@@ -134,6 +134,11 @@ NavShelf also protects your bookmarks on its own. Every save goes to a temporary
 ---
 
 ## 🆕 What's New
+
+### v1.3.3
+**Improvements & Fixes**
+- 🪟 **Windows 10 & classic Explorer header support**: Added fallback header detection for Windows 10 (`UIRibbonCommandBarDock` + `WorkerW`/`ReBarWindow32`), older Windows 11 builds (`Windows.UI.Composition.DesktopWindowContentBridge`), and classic Explorer layouts while continuing to exclude Control Panel and keeping the Windows 11 `DesktopChildSiteBridge` path unchanged.
+- 📐 **Expanded/collapsed Ribbon sizing**: Widened header range (`45–235` DIPs) and exit layout restoration so toggling the Windows 10 Ribbon keeps the bookmark bar aligned beneath the address bar.
 
 ### v1.3.2
 **Improvements & Fixes**

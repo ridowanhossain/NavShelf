@@ -141,6 +141,7 @@ namespace ExplorerBookmarkBar.Services
 
         public void LoadSettings()
         {
+            bool hadExistingFile = File.Exists(_settingsFile) || File.Exists(_settingsFile + ".bak");
             bool fromBackup;
             AppSettings s = ReadWithBackup<AppSettings>(_settingsFile, x => true, out fromBackup);
             if (s != null)
@@ -160,6 +161,10 @@ namespace ExplorerBookmarkBar.Services
             else
             {
                 PreserveCorruptFile(_settingsFile);
+                if (!hadExistingFile)
+                {
+                    SaveSettings();
+                }
             }
         }
 

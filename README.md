@@ -5,7 +5,7 @@
 **The fastest way to access your favourite folders in Windows 11 & 10 File Explorer.**  
 Pin folders to a Chrome-style bookmark bar, open them in new tabs with middle-click, and never dig through the sidebar again.
 
-[![Download](https://img.shields.io/badge/⬇️%20Free%20Download-NavShelf%20v1.3.1-0066ff?style=for-the-badge)](https://navshelf.nexonic.dev/)
+[![Download](https://img.shields.io/badge/⬇️%20Free%20Download-NavShelf%20v1.3.2-0066ff?style=for-the-badge)](https://navshelf.nexonic.dev/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](https://navshelf.nexonic.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge)](LICENSE)
 [![.NET Framework](https://img.shields.io/badge/.NET_Framework-4.8-512BD4?style=for-the-badge&logo=dotnet)](https://dotnet.microsoft.com/)
@@ -39,7 +39,7 @@ NavShelf is a free, open-source Windows utility that adds a **horizontal bookmar
 | ⌨️ **Global Hotkey** | Press `Ctrl + Shift + B` from anywhere to toggle the bar. |
 | 🪶 **Ultra Lightweight & Portable** | Single ~180 KB `.exe`. No installer, no admin rights, no registry edits needed. |
 | 🛡️ **100% Safe** | Uses the official Win32 `SetParent` API. Zero DLL injection, zero system file patches. |
-| 💻 **System Tray & Auto-Startup** | Runs quietly in the tray with an optional "Launch on Windows Startup" setting. |
+| 💻 **System Tray & Auto-Startup** | Runs quietly in the tray and auto-starts with Windows out of the box (toggleable in Settings). |
 | 🗂️ **Bookmark Folders** | Group bookmarks into Chrome-style folders that open as a dropdown menu. |
 | 🔽 **Subfolder Browsing** | Hover a bookmark and click its **▾** to jump straight into any subfolder (or any drive from *This PC*). |
 | 📥 **Drop Files to Copy / Move** | Drag files onto a bookmark to copy or move them into that folder, with Windows' own progress and undo. |
@@ -134,6 +134,12 @@ NavShelf also protects your bookmarks on its own. Every save goes to a temporary
 ---
 
 ## 🆕 What's New
+
+### v1.3.2
+**Improvements & Fixes**
+- 🚀 **First-run Windows auto-start**: Running `NavShelf.exe` for the first time on any PC now automatically enables *"Start automatically on Windows boot"* (and can still be turned off anytime in **Settings**).
+- 📁 **Automatic startup path sync after folder moves**: Moving `NavShelf.exe` to a different folder and launching it automatically updates the Windows `Run` registry path so auto-start keeps working across restarts.
+- 🛡️ **Windows Startup Apps (`StartupApproved`) detection & recovery**: Settings now accurately detects when Windows Task Manager / Startup Apps has disabled auto-start, displays an inline notice, and re-enables `StartupApproved\Run` when you check *"Start automatically on Windows boot"* and click **Save** or **Apply**.
 
 ### v1.3.1
 **Improvements & Fixes**

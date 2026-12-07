@@ -27,7 +27,7 @@ namespace ExplorerBookmarkBar.Models
             BarHeight = 32;
             CornerRadius = 0;
             AutoHideWhenInactive = false;
-            StartWithWindows = false;
+            StartWithWindows = true;
             ShowIconsOnly = false;
             ItemSpacing = 2;
             ItemPadding = 8;

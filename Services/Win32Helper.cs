@@ -783,43 +783,225 @@ namespace ExplorerBookmarkBar.Services
             return layout;
         }
 
-        public static void SetAutoStart(bool enable)
+        private const string AutoStartRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string AutoStartApprovedRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        private const string AutoStartAppName = "ExplorerBookmarkBar";
+
+        public static string GetCurrentExecutablePath()
         {
-            string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-            string appName = "ExplorerBookmarkBar";
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(runKey, true))
+                using (Process proc = Process.GetCurrentProcess())
                 {
-                    if (key == null) return;
-                    if (enable)
+                    if (proc.MainModule != null && !string.IsNullOrEmpty(proc.MainModule.FileName))
                     {
-                        string exePath = Process.GetCurrentProcess().MainModule.FileName;
-                        key.SetValue(appName, "\"" + exePath + "\"");
-                    }
-                    else
-                    {
-                        key.DeleteValue(appName, false);
+                        return proc.MainModule.FileName;
                     }
                 }
             }
             catch { }
+            return System.Reflection.Assembly.GetExecutingAssembly().Location;
         }
 
-        public static bool IsAutoStartEnabled()
+        private static string ExtractExecutablePath(string command)
         {
-            string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-            string appName = "ExplorerBookmarkBar";
+            if (string.IsNullOrWhiteSpace(command)) return string.Empty;
+            string trimmed = command.Trim();
+            if (trimmed.StartsWith("\""))
+            {
+                int endQuote = trimmed.IndexOf('"', 1);
+                if (endQuote > 1)
+                {
+                    return trimmed.Substring(1, endQuote - 1);
+                }
+            }
+            int exeIdx = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exeIdx >= 0)
+            {
+                return trimmed.Substring(0, exeIdx + 4);
+            }
+            return trimmed;
+        }
+
+        private static bool PathsEqual(string pathA, string pathB)
+        {
+            if (string.IsNullOrWhiteSpace(pathA) || string.IsNullOrWhiteSpace(pathB)) return false;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(runKey, false))
+                string fullA = System.IO.Path.GetFullPath(pathA.Trim());
+                string fullB = System.IO.Path.GetFullPath(pathB.Trim());
+                return string.Equals(fullA, fullB, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return string.Equals(pathA.Trim(), pathB.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>
+        /// Checks Windows Task Manager / Startup Apps approval state in StartupApproved\Run.
+        /// Odd first byte (e.g. 0x01, 0x03) means disabled; even (e.g. 0x02, 0x04) or absent means enabled.
+        /// </summary>
+        public static bool IsStartupApprovedEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoStartApprovedRunKeyPath, false))
                 {
-                    return key.GetValue(appName) != null;
+                    if (key == null) return true;
+                    object raw = key.GetValue(AutoStartAppName);
+                    byte[] bytes = raw as byte[];
+                    if (bytes == null || bytes.Length == 0) return true;
+                    return (bytes[0] & 1) == 0;
                 }
             }
             catch
             {
+                return true;
+            }
+        }
+
+        private static void SetStartupApproved(bool enable)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoStartApprovedRunKeyPath, true))
+                {
+                    if (key == null) return;
+                    if (enable)
+                    {
+                        object raw = key.GetValue(AutoStartAppName);
+                        byte[] bytes = raw as byte[];
+                        if (bytes != null && (bytes.Length == 0 || (bytes[0] & 1) != 0))
+                        {
+                            byte[] enabledBytes = new byte[12];
+                            enabledBytes[0] = 0x02;
+                            key.SetValue(AutoStartAppName, enabledBytes, RegistryValueKind.Binary);
+                            App.Log("Re-enabled ExplorerBookmarkBar in Windows StartupApproved\\Run.");
+                        }
+                    }
+                    else
+                    {
+                        key.DeleteValue(AutoStartAppName, false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log("SetStartupApproved error: " + ex.Message);
+            }
+        }
+
+        public static void SetAutoStart(bool enable)
+        {
+            try
+            {
+                if (enable)
+                {
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AutoStartRunKeyPath))
+                    {
+                        if (key != null)
+                        {
+                            string exePath = GetCurrentExecutablePath();
+                            key.SetValue(AutoStartAppName, "\"" + exePath + "\"");
+                        }
+                    }
+                    SetStartupApproved(true);
+                }
+                else
+                {
+                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoStartRunKeyPath, true))
+                    {
+                        if (key != null)
+                        {
+                            key.DeleteValue(AutoStartAppName, false);
+                        }
+                    }
+                    SetStartupApproved(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log("SetAutoStart error: " + ex.Message);
+            }
+        }
+
+        public static bool IsAutoStartEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoStartRunKeyPath, false))
+                {
+                    if (key == null) return false;
+                    string value = key.GetValue(AutoStartAppName) as string;
+                    if (string.IsNullOrWhiteSpace(value)) return false;
+
+                    string registeredPath = ExtractExecutablePath(value);
+                    string currentPath = GetCurrentExecutablePath();
+                    if (!PathsEqual(registeredPath, currentPath)) return false;
+                }
+
+                return IsStartupApprovedEnabled();
+            }
+            catch
+            {
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Refreshes the HKCU\...\Run path when the application folder has been moved.
+        /// Respects explicit Task Manager disables in StartupApproved\Run.
+        /// </summary>
+        public static void SyncAutoStartOnStartup(bool startWithWindowsSetting)
+        {
+            try
+            {
+                string currentPath = GetCurrentExecutablePath();
+                if (string.IsNullOrEmpty(currentPath)) return;
+
+                bool hasRunEntry = false;
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoStartRunKeyPath, true))
+                {
+                    if (key != null)
+                    {
+                        string value = key.GetValue(AutoStartAppName) as string;
+                        if (!string.IsNullOrWhiteSpace(value))
+                        {
+                            hasRunEntry = true;
+                            string registeredPath = ExtractExecutablePath(value);
+                            if (!PathsEqual(registeredPath, currentPath))
+                            {
+                                bool oldMissing = !System.IO.File.Exists(registeredPath);
+                                if (startWithWindowsSetting || oldMissing)
+                                {
+                                    key.SetValue(AutoStartAppName, "\"" + currentPath + "\"");
+                                    App.Log(string.Format("Updated auto-start registry path after folder move: '{0}' -> '{1}'", registeredPath, currentPath));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (startWithWindowsSetting && !hasRunEntry && IsStartupApprovedEnabled())
+                {
+                    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AutoStartRunKeyPath))
+                    {
+                        if (key != null)
+                        {
+                            key.SetValue(AutoStartAppName, "\"" + currentPath + "\"");
+                            App.Log("Enabled Windows auto-start registry entry for: " + currentPath);
+                        }
+                    }
+                }
+                else if ((startWithWindowsSetting || hasRunEntry) && !IsStartupApprovedEnabled())
+                {
+                    App.Log("Warning: Auto-start is currently disabled in Windows Startup Apps (StartupApproved\\Run).");
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log("SyncAutoStartOnStartup error: " + ex.Message);
             }
         }
 

@@ -230,7 +230,8 @@
             </Border>
 
             <!-- Compact Settings Content -->
-            <StackPanel Grid.Row="1" Margin="16,12,16,6">
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="16,12,16,6">
                 <!-- Appearance & Size Section -->
                 <Border Background="{DynamicResource SectionBg}" CornerRadius="6" Padding="12,10" Margin="0,0,0,10">
                     <StackPanel>
@@ -279,6 +280,10 @@
                                    FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6" />
 
                         <CheckBox x:Name="ChkAutoStart" Content="Start automatically on Windows boot" />
+                        <TextBlock x:Name="TxtAutoStartBlocked"
+                                   Text="Disabled in Windows Startup Apps — check and click Save to re-enable."
+                                   Foreground="#F59E0B" FontSize="11" Margin="20,-2,0,4" TextWrapping="Wrap"
+                                   Visibility="Collapsed" />
                         <CheckBox x:Name="ChkOpenFoldersInNewTab" Content="Open new Explorer windows as tabs in the existing window" />
                     </StackPanel>
                 </Border>
@@ -319,6 +324,7 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+            </ScrollViewer>
 
             <!-- Actions Footer: Cancel, Apply, Save -->
             <Border Grid.Row="2" Background="{DynamicResource TitleBarBg}" CornerRadius="0,0,8,8" Padding="16,10,16,10" BorderBrush="{DynamicResource DialogBorder}" BorderThickness="0,1,0,0">

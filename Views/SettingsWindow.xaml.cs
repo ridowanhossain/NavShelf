@@ -79,6 +79,8 @@ namespace ExplorerBookmarkBar.Views
 
         private readonly BookmarkManager _manager;
         private readonly AppSettings _backupSettings;
+        private readonly bool _initialAutoStartEnabled;
+        private bool _appliedInSession;
 
         public SettingsWindow()
         {
@@ -114,7 +116,17 @@ namespace ExplorerBookmarkBar.Views
             TxtSpacingVal.Text = _manager.Settings.ItemSpacing.ToString() + "px";
             TxtPaddingVal.Text = _manager.Settings.ItemPadding.ToString() + "px";
 
-            ChkAutoStart.IsChecked = Win32Helper.IsAutoStartEnabled();
+            _initialAutoStartEnabled = Win32Helper.IsAutoStartEnabled();
+            ChkAutoStart.IsChecked = _initialAutoStartEnabled;
+            RefreshAutoStartBlockedNotice();
+        }
+
+        private void RefreshAutoStartBlockedNotice()
+        {
+            if (TxtAutoStartBlocked == null) return;
+            TxtAutoStartBlocked.Visibility = !Win32Helper.IsStartupApprovedEnabled()
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -150,6 +162,7 @@ namespace ExplorerBookmarkBar.Views
 
         private void ApplyCurrentSettings()
         {
+            _appliedInSession = true;
             _manager.Settings.BarHeight = (int)SliderBarHeight.Value;
             _manager.Settings.ItemSpacing = (int)SliderSpacing.Value;
             _manager.Settings.ItemPadding = (int)SliderPadding.Value;
@@ -161,6 +174,7 @@ namespace ExplorerBookmarkBar.Views
 
             Win32Helper.SetAutoStart(_manager.Settings.StartWithWindows);
             _manager.SaveSettings();
+            RefreshAutoStartBlockedNotice();
         }
 
         private void BtnApply_Click(object sender, RoutedEventArgs e)
@@ -176,18 +190,21 @@ namespace ExplorerBookmarkBar.Views
 
         private void BtnCancel_Click(object sender, RoutedEventArgs e)
         {
-            // Restore backup
-            _manager.Settings.BarHeight = _backupSettings.BarHeight;
-            _manager.Settings.ItemSpacing = _backupSettings.ItemSpacing;
-            _manager.Settings.ItemPadding = _backupSettings.ItemPadding;
-            _manager.Settings.LeftMargin = 0;
-            _manager.Settings.RightMargin = 0;
-            _manager.Settings.StartWithWindows = _backupSettings.StartWithWindows;
-            _manager.Settings.EnableNumberShortcuts = _backupSettings.EnableNumberShortcuts;
-            _manager.Settings.OpenFoldersInNewTab = _backupSettings.OpenFoldersInNewTab;
+            if (_appliedInSession)
+            {
+                // Restore backup if Apply was clicked during this session
+                _manager.Settings.BarHeight = _backupSettings.BarHeight;
+                _manager.Settings.ItemSpacing = _backupSettings.ItemSpacing;
+                _manager.Settings.ItemPadding = _backupSettings.ItemPadding;
+                _manager.Settings.LeftMargin = 0;
+                _manager.Settings.RightMargin = 0;
+                _manager.Settings.StartWithWindows = _backupSettings.StartWithWindows;
+                _manager.Settings.EnableNumberShortcuts = _backupSettings.EnableNumberShortcuts;
+                _manager.Settings.OpenFoldersInNewTab = _backupSettings.OpenFoldersInNewTab;
 
-            Win32Helper.SetAutoStart(_backupSettings.StartWithWindows);
-            _manager.SaveSettings();
+                Win32Helper.SetAutoStart(_initialAutoStartEnabled);
+                _manager.SaveSettings();
+            }
 
             Close();
         }

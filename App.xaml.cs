@@ -82,6 +82,8 @@ namespace ExplorerBookmarkBar
                 Log("Initializing BookmarkManager...");
                 var manager = BookmarkManager.Instance;
 
+                Win32Helper.SyncAutoStartOnStartup(manager.Settings.StartWithWindows);
+
                 Log("Initializing Everything-style Folder Cache...");
                 var cacheService = FolderCacheService.Instance;
                 var allPaths = new List<string>();
